@@ -1,0 +1,11 @@
+# Open-source app: ${OSS_APP_NAME}
+
+Address:   https://${OSS_APP_SUBDOMAIN}.${OSS_APP_DOMAIN}
+Image:     ${OSS_APP_IMAGE}
+
+Until its owner opens it, the app is private: only a browser that has used the
+setup link from the HostMyAgents dashboard gets through. The owner opens it to
+everyone (or makes it private again) at https://${OSS_APP_SUBDOMAIN}.${OSS_APP_DOMAIN}/.hma/
+
+Logs:      docker compose logs -f app
+Data:      Docker volumes oss_app_data_* (and oss_app_pg for the bundled Postgres)

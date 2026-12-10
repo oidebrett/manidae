@@ -112,6 +112,20 @@ services:
       # installed by the manidae-cloud startup/bootstrap script)
       - OCE_SUBDOMAIN=${OCE_SUBDOMAIN:-oce}
       - OCE_DOMAIN=${OCE_DOMAIN:-}
+      # Open-source app: one catalogued app, values rendered by manidae-cloud
+      - OSS_APP_SLUG=${OSS_APP_SLUG:-}
+      - OSS_APP_NAME=${OSS_APP_NAME:-}
+      - OSS_APP_IMAGE=${OSS_APP_IMAGE:-}
+      - OSS_APP_PORT=${OSS_APP_PORT:-}
+      - OSS_APP_SUBDOMAIN=${OSS_APP_SUBDOMAIN:-}
+      - OSS_APP_DOMAIN=${OSS_APP_DOMAIN:-}
+      - OSS_APP_VOLUMES=${OSS_APP_VOLUMES:-}
+      - OSS_APP_ENV_B64=${OSS_APP_ENV_B64:-}
+      - OSS_APP_HEALTH_PATH=${OSS_APP_HEALTH_PATH:-/}
+      - OSS_APP_POSTGRES_IMAGE=${OSS_APP_POSTGRES_IMAGE:-}
+      - OSS_APP_POSTGRES_PASSWORD=${OSS_APP_POSTGRES_PASSWORD:-}
+      - OSS_APP_GATE=${OSS_APP_GATE:-1}
+      - OSS_APP_CLAIM_HASH=${OSS_APP_CLAIM_HASH:-}
       # OpenShell Controller subdomain (for Pangolin resource routing)
       - OPENSHELL_CONTROLLER_SUBDOMAIN=${OPENSHELL_CONTROLLER_SUBDOMAIN:-}
       # Integrations
@@ -172,6 +186,7 @@ services:
         OPENCOMPUTER_VARS_SET=false
         BUZZ_VARS_SET=false
         OCE_VARS_SET=false
+        OSS_APP_VARS_SET=false
 
         if [ -n \"$$DOMAIN\" ] && [ -n \"$$EMAIL\" ]; then
           PANGOLIN_VARS_SET=true
@@ -215,7 +230,12 @@ services:
           OCE_VARS_SET=true
         fi
 
-        if [ \"$$PANGOLIN_VARS_SET\" = false ] && [ \"$$COOLIFY_VARS_SET\" = false ] && [ \"$$NEMOCLAW_VARS_SET\" = false ] && [ \"$$OPENCLAW_VARS_SET\" = false ] && [ \"$$HERMES_VARS_SET\" = false ] && [ \"$$OPENCOMPUTER_VARS_SET\" = false ] && [ \"$$BUZZ_VARS_SET\" = false ] && [ \"$$OCE_VARS_SET\" = false ]; then
+        # Open-source app: no DOMAIN/EMAIL pair of its own either.
+        if [ \"$$COMPONENTS\" = \"oss-app\" ] || ([ -n \"$$OSS_APP_IMAGE\" ] && [ -n \"$$OSS_APP_DOMAIN\" ]); then
+          OSS_APP_VARS_SET=true
+        fi
+
+        if [ \"$$PANGOLIN_VARS_SET\" = false ] && [ \"$$COOLIFY_VARS_SET\" = false ] && [ \"$$NEMOCLAW_VARS_SET\" = false ] && [ \"$$OPENCLAW_VARS_SET\" = false ] && [ \"$$HERMES_VARS_SET\" = false ] && [ \"$$OPENCOMPUTER_VARS_SET\" = false ] && [ \"$$BUZZ_VARS_SET\" = false ] && [ \"$$OCE_VARS_SET\" = false ] && [ \"$$OSS_APP_VARS_SET\" = false ]; then
           echo '❌ Error: No platform detected!'
           echo ''
           echo '🐧 For Pangolin platform (required):'
