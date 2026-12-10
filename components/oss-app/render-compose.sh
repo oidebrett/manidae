@@ -4,8 +4,8 @@
 #
 # One generic component serves every catalogued app: the per-app facts are data
 # (image, port, data paths, optional Postgres), never per-app code. The app's own
-# environment is written to config/oss-app/app.env by config-setup.sh, so values
-# never pass through the orchestrator's envsubst.
+# environment is written to secrets/oss-app/app.env by config-setup.sh (outside the
+# backed-up config/), so values never pass through the orchestrator's envsubst.
 set -euo pipefail
 
 part="${1:-services}"
@@ -52,7 +52,7 @@ if [[ "$part" == "services" ]]; then
     image: ${image}
     restart: unless-stopped
     env_file:
-      - ./config/oss-app/app.env
+      - ./secrets/oss-app/app.env
 EOF
   if [[ -n "$volumes_csv" ]]; then
     echo "    volumes:"
@@ -99,7 +99,7 @@ EOF
     image: ${pg_image}
     restart: unless-stopped
     env_file:
-      - ./config/oss-app/postgres.env
+      - ./secrets/oss-app/postgres.env
     volumes:
       - oss_app_pg:$(pg_data_path)
     healthcheck:

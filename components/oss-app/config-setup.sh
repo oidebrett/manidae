@@ -11,21 +11,24 @@ CONFIG_DIR="${MANIDAE_ROOT:-/host-setup}/config"
 TRAEFIK_DIR="${CONFIG_DIR}/traefik"
 RULES_DIR="${TRAEFIK_DIR}/rules"
 APP_DIR="${CONFIG_DIR}/oss-app"
+# The app's secrets live outside config/, which the backup job copies to a git repository.
+SECRETS_DIR="${MANIDAE_ROOT:-/host-setup}/secrets/oss-app"
 HOST="${OSS_APP_SUBDOMAIN}.${OSS_APP_DOMAIN}"
 
 mkdir -p "${RULES_DIR}" "${APP_DIR}" "${CONFIG_DIR}/letsencrypt"
 umask 077
+mkdir -p "${SECRETS_DIR}"
 
 # --- The app's own environment (rendered by manidae-cloud, base64 so any value survives) ---
 if [ -n "${OSS_APP_ENV_B64:-}" ]; then
-  printf "%s" "${OSS_APP_ENV_B64}" | base64 -d > "${APP_DIR}/app.env"
+  printf "%s" "${OSS_APP_ENV_B64}" | base64 -d > "${SECRETS_DIR}/app.env"
 else
-  : > "${APP_DIR}/app.env"
+  : > "${SECRETS_DIR}/app.env"
 fi
 
 # --- Bundled Postgres (only for apps whose compose file ships one) ---
 if [ -n "${OSS_APP_POSTGRES_IMAGE:-}" ]; then
-  cat > "${APP_DIR}/postgres.env" <<EOF
+  cat > "${SECRETS_DIR}/postgres.env" <<EOF
 POSTGRES_USER=app
 POSTGRES_DB=app
 POSTGRES_PASSWORD=${OSS_APP_POSTGRES_PASSWORD}
