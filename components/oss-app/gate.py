@@ -10,7 +10,8 @@ token itself is in the customer's claim link.
   /.hma/claim?t=<token>  sets the claim cookie in the customer's browser
   /.hma/                 status page: open the app to everyone, or make it private again
   /.hma/open, /.hma/close  POST, need the claim cookie
-  /.hma/health           200 when the app answers, for the platform's readiness probe
+  /.hma/health           200 when the app answers (and its set-up steps are done), for the
+                         platform's readiness probe
   /auth                  forwardAuth: 200 when open or claimed, else a redirect to /.hma/
 
 Standard library only, so it runs on a stock python image.
@@ -31,6 +32,10 @@ HEALTH_PATH = os.environ.get("HEALTH_PATH", "/") or "/"
 APP_NAME = os.environ.get("APP_NAME", "your app")
 STATE_DIR = os.environ.get("STATE_DIR", "/state")
 OPEN_FLAG = os.path.join(STATE_DIR, "open")
+# Apps with set-up steps (setup.py) stay closed to everyone, the customer included, until
+# the steps have finished: e.g. the shipped admin password hasn't been changed yet.
+SETUP_REQUIRED = os.environ.get("SETUP_REQUIRED", "0") == "1"
+SETUP_DONE = os.path.join(STATE_DIR, "setup-done")
 COOKIE = "hma_claim"
 PORT = int(os.environ.get("GATE_PORT", "8099"))
 # The app's public host. Needed because Traefik's forwardAuth resolves a relative Location
@@ -48,6 +53,10 @@ def token_ok(token: str) -> bool:
 
 def is_open() -> bool:
     return os.path.exists(OPEN_FLAG)
+
+
+def setup_done() -> bool:
+    return not SETUP_REQUIRED or os.path.exists(SETUP_DONE)
 
 
 PAGE = """<!doctype html><html lang="en"><head><meta charset="utf-8">
@@ -125,7 +134,7 @@ class Gate(BaseHTTPRequestHandler):
         self._send(303, "", {"Location": "/.hma/"})
 
     def _auth(self):
-        if is_open() or self._claimed():
+        if setup_done() and (is_open() or self._claimed()):
             return self._send(200, "", ctype="text/plain")
         method = self.headers.get("X-Forwarded-Method", "GET")
         accept = self.headers.get("Accept", "")
@@ -144,6 +153,10 @@ class Gate(BaseHTTPRequestHandler):
 
     def _status(self):
         name = html.escape(APP_NAME)
+        if not setup_done():
+            return self._page(503, f"{name} is being set up",
+                              "<p>We're finishing setting it up. This takes a minute or two: reload this page shortly.</p>",
+                              {"Retry-After": "30"})
         if self._claimed():
             if is_open():
                 body = (f"<p>{name} is open to everyone.</p><p><a class='btn' href='/'>Go to {name}</a> "
@@ -161,6 +174,8 @@ class Gate(BaseHTTPRequestHandler):
                    "from your HostMyAgents dashboard.</p>")
 
     def _health(self):
+        if not setup_done():
+            return self._send(503, "setting up", ctype="text/plain")
         if not UPSTREAM:
             return self._send(503, "no upstream", ctype="text/plain")
         try:

@@ -14,6 +14,7 @@ port="${OSS_APP_PORT:?OSS_APP_PORT is required}"
 volumes_csv="${OSS_APP_VOLUMES:-}"
 pg_image="${OSS_APP_POSTGRES_IMAGE:-}"
 gate="${OSS_APP_GATE:-1}"
+setup=0; [[ -n "${OSS_APP_SETUP_B64:-}" ]] && setup=1
 
 # Only safe characters reach the YAML: these come from our catalogue, but a bad
 # value must fail the build rather than inject keys.
@@ -93,6 +94,31 @@ EOF
 
 EOF
   fi
+  if [[ "$setup" == "1" ]]; then
+    # One-off set-up steps (setup.py). Needs the Docker socket to run commands inside the
+    # app container; nothing routes to it and it exits when done. A redeploy starts it
+    # again, and it stops at once because /state/setup-done exists.
+    cat <<EOF
+  setup:
+    image: python:3.13-alpine
+    restart: on-failure
+    command: ["python", "/setup/setup.py"]
+    env_file:
+      - ./config/oss-app/setup.env
+    volumes:
+      - ./config/oss-app/setup.py:/setup/setup.py:ro
+      - ./secrets/oss-app/setup.json:/setup/steps.json:ro
+      - ./secrets/oss-app/app.env:/setup/app.env:ro
+      - /var/run/docker.sock:/var/run/docker.sock
+      - oss_app_gate:/state
+    depends_on:
+      - app
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "3"}
+
+EOF
+  fi
   if [[ -n "$pg_image" ]]; then
     cat <<EOF
   postgres:
@@ -120,7 +146,7 @@ elif [[ "$part" == "volumes" ]]; then
     echo "  oss_app_data_${i}:"
     i=$((i + 1))
   done
-  [[ "$gate" == "1" ]] && echo "  oss_app_gate:"
+  [[ "$gate" == "1" || "$setup" == "1" ]] && echo "  oss_app_gate:"
   [[ -n "$pg_image" ]] && echo "  oss_app_pg:"
   true
 else

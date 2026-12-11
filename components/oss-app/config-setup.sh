@@ -35,6 +35,20 @@ POSTGRES_PASSWORD=${OSS_APP_POSTGRES_PASSWORD}
 EOF
 fi
 
+# --- One-off set-up steps (setup.py), e.g. change the shipped admin password ---
+SETUP_REQUIRED=0
+if [ -n "${OSS_APP_SETUP_B64:-}" ]; then
+  printf "%s" "${OSS_APP_SETUP_B64}" | base64 -d > "${SECRETS_DIR}/setup.json"
+  cp "${HERE}/setup.py" "${APP_DIR}/setup.py"
+  chmod 644 "${APP_DIR}/setup.py"
+  SETUP_REQUIRED=1
+  cat > "${APP_DIR}/setup.env" <<EOF
+UPSTREAM=http://app:${OSS_APP_PORT}
+HEALTH_PATH=${OSS_APP_HEALTH_PATH:-/}
+PUBLIC_HOST=${HOST}
+EOF
+fi
+
 # --- Claim gate ---
 GATE_MIDDLEWARE=""
 if [ "${OSS_APP_GATE:-1}" = "1" ]; then
@@ -46,6 +60,7 @@ UPSTREAM=http://app:${OSS_APP_PORT}
 HEALTH_PATH=${OSS_APP_HEALTH_PATH:-/}
 APP_NAME=${OSS_APP_NAME:-your app}
 PUBLIC_HOST=${HOST}
+SETUP_REQUIRED=${SETUP_REQUIRED}
 EOF
   GATE_MIDDLEWARE="
       middlewares:

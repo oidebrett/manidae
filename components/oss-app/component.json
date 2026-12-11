@@ -3,19 +3,67 @@
   "description": "One open-source app from the manidae-cloud catalogue: its stock image behind Traefik (TLS) on a public subdomain, an optional bundled Postgres, and a claim gate that keeps the app private until the paying customer has set it up.",
   "dependencies": [],
   "env": [
-    {"name": "OSS_APP_SLUG", "required": true},
-    {"name": "OSS_APP_NAME", "required": false},
-    {"name": "OSS_APP_IMAGE", "required": true},
-    {"name": "OSS_APP_PORT", "required": true},
-    {"name": "OSS_APP_SUBDOMAIN", "required": true},
-    {"name": "OSS_APP_DOMAIN", "required": true},
-    {"name": "OSS_APP_VOLUMES", "required": false},
-    {"name": "OSS_APP_ENV_B64", "required": false},
-    {"name": "OSS_APP_HEALTH_PATH", "required": false, "default": "/"},
-    {"name": "OSS_APP_POSTGRES_IMAGE", "required": false},
-    {"name": "OSS_APP_POSTGRES_PASSWORD", "required": false},
-    {"name": "OSS_APP_GATE", "required": false, "default": "1"},
-    {"name": "OSS_APP_CLAIM_HASH", "required": false},
-    {"name": "EMAIL", "required": false}
+    {
+      "name": "OSS_APP_SLUG",
+      "required": true
+    },
+    {
+      "name": "OSS_APP_NAME",
+      "required": false
+    },
+    {
+      "name": "OSS_APP_IMAGE",
+      "required": true
+    },
+    {
+      "name": "OSS_APP_PORT",
+      "required": true
+    },
+    {
+      "name": "OSS_APP_SUBDOMAIN",
+      "required": true
+    },
+    {
+      "name": "OSS_APP_DOMAIN",
+      "required": true
+    },
+    {
+      "name": "OSS_APP_VOLUMES",
+      "required": false
+    },
+    {
+      "name": "OSS_APP_ENV_B64",
+      "required": false
+    },
+    {
+      "name": "OSS_APP_HEALTH_PATH",
+      "required": false,
+      "default": "/"
+    },
+    {
+      "name": "OSS_APP_POSTGRES_IMAGE",
+      "required": false
+    },
+    {
+      "name": "OSS_APP_POSTGRES_PASSWORD",
+      "required": false
+    },
+    {
+      "name": "OSS_APP_SETUP_B64",
+      "required": false
+    },
+    {
+      "name": "OSS_APP_GATE",
+      "required": false,
+      "default": "1"
+    },
+    {
+      "name": "OSS_APP_CLAIM_HASH",
+      "required": false
+    },
+    {
+      "name": "EMAIL",
+      "required": false
+    }
   ]
 }
