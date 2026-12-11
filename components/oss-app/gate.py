@@ -33,6 +33,10 @@ STATE_DIR = os.environ.get("STATE_DIR", "/state")
 OPEN_FLAG = os.path.join(STATE_DIR, "open")
 COOKIE = "hma_claim"
 PORT = int(os.environ.get("GATE_PORT", "8099"))
+# The app's public host. Needed because Traefik's forwardAuth resolves a relative Location
+# against the auth server's own address, so "/.hma/" reached browsers as
+# http://gate:8099/.hma/ (first real run, 2026-12-11).
+PUBLIC_HOST = os.environ.get("PUBLIC_HOST", "").strip()
 
 
 def token_ok(token: str) -> bool:
@@ -126,7 +130,8 @@ class Gate(BaseHTTPRequestHandler):
         method = self.headers.get("X-Forwarded-Method", "GET")
         accept = self.headers.get("Accept", "")
         if method == "GET" and "text/html" in accept:
-            return self._send(302, "", {"Location": "/.hma/"})
+            where = f"https://{PUBLIC_HOST}/.hma/" if PUBLIC_HOST else "/.hma/"
+            return self._send(302, "", {"Location": where})
         self._send(401, "This app is private until its owner finishes setting it up.", ctype="text/plain")
 
     def _claim(self):
