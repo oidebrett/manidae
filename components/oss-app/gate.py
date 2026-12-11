@@ -162,7 +162,8 @@ class Gate(BaseHTTPRequestHandler):
                 body = (f"<p>{name} is open to everyone.</p><p><a class='btn' href='/'>Go to {name}</a> "
                         "<form method='post' action='/.hma/close'><button class='ghost'>Make it private again</button></form></p>")
             else:
-                body = (f"<p>Only you can reach {name} while you set it up. Create your admin account first.</p>"
+                body = (f"<p>Only you can reach {name} while you set it up. Sign in with the details from your "
+                        "HostMyAgents dashboard, or create your admin account if it asks you to.</p>"
                         f"<p><a class='btn' href='/'>Set up {name}</a></p>"
                         "<p>When you have finished, let everyone else in:</p>"
                         "<form method='post' action='/.hma/open'><button class='ghost'>Open it to everyone</button></form>")
