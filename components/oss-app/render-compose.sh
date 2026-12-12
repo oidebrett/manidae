@@ -13,13 +13,37 @@ image="${OSS_APP_IMAGE:?OSS_APP_IMAGE is required}"
 port="${OSS_APP_PORT:?OSS_APP_PORT is required}"
 volumes_csv="${OSS_APP_VOLUMES:-}"
 pg_image="${OSS_APP_POSTGRES_IMAGE:-}"
+redis_image="${OSS_APP_REDIS_IMAGE:-}"
 gate="${OSS_APP_GATE:-1}"
 setup=0; [[ -n "${OSS_APP_SETUP_B64:-}" ]] && setup=1
+
+# The app's start command and each worker's command: one JSON list per line, written by
+# manidae-cloud (oss_apps.compose_command: plain strings, `$` already doubled for compose).
+# JSON is valid YAML, so a line goes into the file as is; anything else fails the build.
+command_line() {
+  local line="$1" re='^\[".*"\]$'
+  [[ "$line" != *$'\n'* && "$line" != *$'\r'* && "$line" =~ $re ]] \
+    || { echo "[oss-app] a command must be one JSON list of strings on one line" >&2; exit 1; }
+  printf '%s' "$line"
+}
+app_command=""
+if [[ -n "${OSS_APP_COMMAND_B64:-}" ]]; then
+  app_command="$(printf '%s' "$OSS_APP_COMMAND_B64" | base64 -d)"
+  command_line "$app_command" >/dev/null
+fi
+workers=()
+if [[ -n "${OSS_APP_WORKERS_B64:-}" ]]; then
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    [[ -z "$line" ]] && continue
+    command_line "$line" >/dev/null
+    workers+=("$line")
+  done < <(printf '%s' "$OSS_APP_WORKERS_B64" | base64 -d)
+fi
 
 # Only safe characters reach the YAML: these come from our catalogue, but a bad
 # value must fail the build rather than inject keys.
 safe() { [[ "$1" =~ ^[A-Za-z0-9._/:@-]*$ ]] || { echo "[oss-app] unsafe value: $1" >&2; exit 1; }; }
-safe "$image"; safe "$port"; safe "$pg_image"
+safe "$image"; safe "$port"; safe "$pg_image"; safe "$redis_image"
 [[ "$port" =~ ^[0-9]+$ ]] || { echo "[oss-app] OSS_APP_PORT must be a number" >&2; exit 1; }
 
 IFS=',' read -r -a paths <<< "$volumes_csv"
@@ -49,34 +73,44 @@ if [[ "$part" == "services" ]]; then
       driver: json-file
       options: {max-size: "10m", max-file: "3"}
 
-  app:
+EOF
+  # The app and its workers: the same image, settings and data, each with its own command.
+  app_service() {   # name, command line (may be empty)
+    cat <<EOF
+  $1:
     image: ${image}
     restart: unless-stopped
     env_file:
       - ./secrets/oss-app/app.env
 EOF
-  if [[ -n "$volumes_csv" ]]; then
-    echo "    volumes:"
-    i=0
-    for p in "${paths[@]}"; do
-      [[ -z "$p" ]] && continue
-      echo "      - oss_app_data_${i}:${p}"
-      i=$((i + 1))
-    done
-  fi
-  if [[ -n "$pg_image" ]]; then
+    if [[ -n "$2" ]]; then echo "    command: $2"; fi
+    if [[ -n "$volumes_csv" ]]; then
+      echo "    volumes:"
+      local i=0 p
+      for p in "${paths[@]}"; do
+        [[ -z "$p" ]] && continue
+        echo "      - oss_app_data_${i}:${p}"
+        i=$((i + 1))
+      done
+    fi
+    if [[ -n "$pg_image" || -n "$redis_image" ]]; then
+      echo "    depends_on:"
+      if [[ -n "$pg_image" ]]; then printf '      postgres:\n        condition: service_healthy\n'; fi
+      if [[ -n "$redis_image" ]]; then printf '      redis:\n        condition: service_healthy\n'; fi
+    fi
     cat <<EOF
-    depends_on:
-      postgres:
-        condition: service_healthy
-EOF
-  fi
-  cat <<EOF
     logging:
       driver: json-file
       options: {max-size: "10m", max-file: "3"}
 
 EOF
+  }
+  app_service app "$app_command"
+  n=1
+  for w in "${workers[@]+"${workers[@]}"}"; do
+    app_service "worker-${n}" "$w"
+    n=$((n + 1))
+  done
   if [[ "$gate" == "1" ]]; then
     cat <<EOF
   gate:
@@ -130,6 +164,25 @@ EOF
       - oss_app_pg:$(pg_data_path)
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U app -d app"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "3"}
+
+EOF
+  fi
+  if [[ -n "$redis_image" ]]; then
+    # Cache and queue for the app: private network only, nothing published, no persistence
+    # (apps that keep real data in Redis aren't catalogued).
+    cat <<EOF
+  redis:
+    image: ${redis_image}
+    restart: unless-stopped
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
       interval: 5s
       timeout: 5s
       retries: 30

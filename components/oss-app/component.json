@@ -53,6 +53,18 @@
       "required": false
     },
     {
+      "name": "OSS_APP_REDIS_IMAGE",
+      "required": false
+    },
+    {
+      "name": "OSS_APP_COMMAND_B64",
+      "required": false
+    },
+    {
+      "name": "OSS_APP_WORKERS_B64",
+      "required": false
+    },
+    {
       "name": "OSS_APP_GATE",
       "required": false,
       "default": "1"
