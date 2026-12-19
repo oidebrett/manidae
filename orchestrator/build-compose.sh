@@ -47,6 +47,9 @@ if [[ -z "$COMPONENTS_RAW" ]]; then
   elif [[ -n "${OCE_DOMAIN:-}" && -n "${OCE_SUBDOMAIN:-}" ]]; then
     echo "[orchestrator] Detected OpenClaw Enterprise platform (OCE_DOMAIN and OCE_SUBDOMAIN are set)"
     COMPONENTS_RAW="oce"
+  elif [[ -n "${OSS_APP_IMAGE:-}" && -n "${OSS_APP_DOMAIN:-}" ]]; then
+    echo "[orchestrator] Detected open-source app platform (OSS_APP_IMAGE and OSS_APP_DOMAIN are set)"
+    COMPONENTS_RAW="oss-app"
   elif [[ -n "${OPENAI_API_KEY:-}" && -n "${WORKFLOW_ID:-}" && -z "${ADMIN_USERNAME:-}" ]]; then
     echo "[orchestrator] Detected OpenAI Chatkit platform (OPENAI_API_KEY and WORKFLOW_ID are set, no Pangolin admin)"
     COMPONENTS_RAW="openai-chatkit"
@@ -198,6 +201,8 @@ detect_base_platform() {
     echo "buzz"
   elif has_component "oce"; then
     echo "oce"
+  elif has_component "oss-app"; then
+    echo "oss-app"
   elif has_component "agentgateway"; then
     echo "agentgateway"
   elif has_component "openai-chatkit" && (has_component "pangolin" || has_component "middleware-manager"); then
@@ -223,6 +228,8 @@ detect_base_platform() {
       echo "buzz"
     elif [[ -n "${OCE_DOMAIN:-}" && -n "${OCE_SUBDOMAIN:-}" ]]; then
       echo "oce"
+    elif [[ -n "${OSS_APP_IMAGE:-}" && -n "${OSS_APP_DOMAIN:-}" ]]; then
+      echo "oss-app"
     elif [[ -n "${OPENAI_API_KEY:-}" && -n "${WORKFLOW_ID:-}" && -n "${ADMIN_USERNAME:-}" && -n "${ADMIN_PASSWORD:-}" ]]; then
       echo "agentgateway"
     elif [[ -n "${OPENAI_API_KEY:-}" && -n "${WORKFLOW_ID:-}" && -z "${ADMIN_USERNAME:-}" ]]; then
@@ -379,6 +386,9 @@ EOF
   elif [[ "$BASE_PLATFORM" == "oce" ]]; then
     # OpenClaw Enterprise (Traefik only; OCE runs on the host in k3d)
     sed -n '1,9999p' "$ROOT_DIR/components/oce/compose.yaml"
+  elif [[ "$BASE_PLATFORM" == "oss-app" ]]; then
+    # One catalogued open-source app, rendered from OSS_APP_* (image, port, volumes, Postgres, gate)
+    bash "$ROOT_DIR/components/oss-app/render-compose.sh" services
   fi
 
   # Optional components (platform-agnostic)
@@ -515,6 +525,7 @@ EOF
   if has_component nlweb; then volumes_needed=true; fi
   if has_component mcp-gateway; then volumes_needed=true; fi
   if has_component openshell; then volumes_needed=true; fi
+  if [[ "$BASE_PLATFORM" == "oss-app" ]]; then volumes_needed=true; fi
 
   if [[ "$volumes_needed" == "true" ]]; then
     echo "volumes:"
@@ -522,6 +533,7 @@ EOF
     if has_component nlweb; then sed -n '1,9999p' "$ROOT_DIR/components/nlweb/volumes.yaml"; fi
     if has_component mcp-gateway; then sed -n '1,9999p' "$ROOT_DIR/components/mcp-gateway/volumes.yaml"; fi
     if has_component openshell; then sed -n '1,9999p' "$ROOT_DIR/components/openshell/volumes.yaml"; fi
+    if [[ "$BASE_PLATFORM" == "oss-app" ]]; then bash "$ROOT_DIR/components/oss-app/render-compose.sh" volumes; fi
     # Note: komodo volumes have been removed from all deployments
   fi
 
@@ -579,6 +591,13 @@ networks:
   default:
     driver: bridge
     name: hermes-agent
+EOF
+  elif [[ "$BASE_PLATFORM" == "oss-app" ]]; then
+    cat <<'EOF'
+networks:
+  default:
+    driver: bridge
+    name: oss-app
 EOF
   fi
 } > "$compose_out"
@@ -861,6 +880,8 @@ info_out="$OUTPUT_DIR/DEPLOYMENT_INFO.txt"
     sed -n '1,9999p' "$ROOT_DIR/components/openclaw/deployment-info.txt"
   elif [[ "$BASE_PLATFORM" == "hermes-agent" ]]; then
     sed -n '1,9999p' "$ROOT_DIR/components/hermes-agent/deployment-info.txt"
+  elif [[ "$BASE_PLATFORM" == "oss-app" ]]; then
+    sed -n '1,9999p' "$ROOT_DIR/components/oss-app/deployment-info.txt"
   fi
 
   # Component-specific deployment info
