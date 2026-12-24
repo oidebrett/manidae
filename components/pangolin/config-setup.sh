@@ -87,6 +87,20 @@ postgres:
 
 EOF
 
+# PrivateInference (manidae-cloud): turn on Pangolin's integration API (port 3003,
+# never published) so the platform can create the GPU's Newt site + gpu resource
+# over SSH with a restricted key seeded by components/private-inference/seed-pangolin-key.sh.
+case "${COMPONENTS_CSV:-}" in
+    *private-inference*)
+        PANGOLIN_CONFIG_FILE="$ROOT_HOST_DIR/config/config.yml"
+        if ! grep -q "enable_integration_api" "$PANGOLIN_CONFIG_FILE"; then
+            awk '{print} /^    allow_base_domain_resources: true$/ {print "    enable_integration_api: true"}' \
+                "$PANGOLIN_CONFIG_FILE" > "$PANGOLIN_CONFIG_FILE.tmp" && mv "$PANGOLIN_CONFIG_FILE.tmp" "$PANGOLIN_CONFIG_FILE"
+        fi
+        echo "✅ Pangolin integration API enabled (private-inference)"
+        ;;
+esac
+
 # Function to check if a specific component is included
 has_component() {
     local component="$1"
@@ -131,6 +145,11 @@ get_included_resource_ids() {
     # Include openshell-gateway (11) if openshell component is present
     if has_component "openshell"; then
         resource_ids="$resource_ids,11"
+    fi
+
+    # Include the Inference Router admin UI (12, behind Pangolin SSO) with its component
+    if has_component "inference-router"; then
+        resource_ids="$resource_ids,12"
     fi
 
     # Note: komodo-core (3) is intentionally excluded from all deployments
@@ -222,6 +241,13 @@ update_domains_in_csv() {
         if [ -n "${CROWDSEC_MANAGER_SUBDOMAIN:-}" ]; then
             _sed_i "s/crowdsec-manager\.${DOMAIN}/${CROWDSEC_MANAGER_SUBDOMAIN}.${DOMAIN}/g" "$ROOT_HOST_DIR/postgres_export/resources.csv"
             echo "✅ Updated crowdsec-manager subdomain to ${CROWDSEC_MANAGER_SUBDOMAIN}"
+        fi
+
+        # Update the Inference Router admin subdomain if a custom one is provided
+        if [ -n "${IR_ADMIN_SUBDOMAIN:-}" ]; then
+            _sed_i "s/router\.${DOMAIN}/${IR_ADMIN_SUBDOMAIN}.${DOMAIN}/g" "$ROOT_HOST_DIR/postgres_export/resources.csv"
+            _sed_i "s/,inference-router-admin,router,/,inference-router-admin,${IR_ADMIN_SUBDOMAIN},/" "$ROOT_HOST_DIR/postgres_export/resources.csv"
+            echo "✅ Updated inference-router admin subdomain to ${IR_ADMIN_SUBDOMAIN}"
         fi
 
         # Update mcp-gateway subdomain if custom subdomain is provided

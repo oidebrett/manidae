@@ -41,6 +41,15 @@ if [[ -z "$COMPONENTS_RAW" ]]; then
   elif [[ -n "${HERMES_DOMAIN:-}" && -n "${HERMES_AUTH_PASSWORD_HASH:-}" ]]; then
     echo "[orchestrator] Detected Hermes Agent platform (HERMES_DOMAIN and HERMES_AUTH_PASSWORD_HASH are set)"
     COMPONENTS_RAW="hermes-agent"
+  elif [[ -n "${BUZZ_DOMAIN:-}" && -n "${BUZZ_SUBDOMAIN:-}" ]]; then
+    echo "[orchestrator] Detected Buzz relay platform (BUZZ_DOMAIN and BUZZ_SUBDOMAIN are set)"
+    COMPONENTS_RAW="buzz"
+  elif [[ -n "${OCE_DOMAIN:-}" && -n "${OCE_SUBDOMAIN:-}" ]]; then
+    echo "[orchestrator] Detected OpenClaw Enterprise platform (OCE_DOMAIN and OCE_SUBDOMAIN are set)"
+    COMPONENTS_RAW="oce"
+  elif [[ -n "${OSS_APP_IMAGE:-}" && -n "${OSS_APP_DOMAIN:-}" ]]; then
+    echo "[orchestrator] Detected open-source app platform (OSS_APP_IMAGE and OSS_APP_DOMAIN are set)"
+    COMPONENTS_RAW="oss-app"
   elif [[ -n "${OPENAI_API_KEY:-}" && -n "${WORKFLOW_ID:-}" && -z "${ADMIN_USERNAME:-}" ]]; then
     echo "[orchestrator] Detected OpenAI Chatkit platform (OPENAI_API_KEY and WORKFLOW_ID are set, no Pangolin admin)"
     COMPONENTS_RAW="openai-chatkit"
@@ -188,6 +197,12 @@ detect_base_platform() {
     echo "hermes-agent"
   elif has_component "opencomputer"; then
     echo "opencomputer"
+  elif has_component "buzz"; then
+    echo "buzz"
+  elif has_component "oce"; then
+    echo "oce"
+  elif has_component "oss-app"; then
+    echo "oss-app"
   elif has_component "agentgateway"; then
     echo "agentgateway"
   elif has_component "openai-chatkit" && (has_component "pangolin" || has_component "middleware-manager"); then
@@ -209,6 +224,12 @@ detect_base_platform() {
       echo "hermes-agent"
     elif [[ -n "${OC_DOMAIN:-}" && -n "${OC_AUTH_PASSWORD_HASH:-}" ]]; then
       echo "opencomputer"
+    elif [[ -n "${BUZZ_DOMAIN:-}" && -n "${BUZZ_SUBDOMAIN:-}" ]]; then
+      echo "buzz"
+    elif [[ -n "${OCE_DOMAIN:-}" && -n "${OCE_SUBDOMAIN:-}" ]]; then
+      echo "oce"
+    elif [[ -n "${OSS_APP_IMAGE:-}" && -n "${OSS_APP_DOMAIN:-}" ]]; then
+      echo "oss-app"
     elif [[ -n "${OPENAI_API_KEY:-}" && -n "${WORKFLOW_ID:-}" && -n "${ADMIN_USERNAME:-}" && -n "${ADMIN_PASSWORD:-}" ]]; then
       echo "agentgateway"
     elif [[ -n "${OPENAI_API_KEY:-}" && -n "${WORKFLOW_ID:-}" && -z "${ADMIN_USERNAME:-}" ]]; then
@@ -302,28 +323,30 @@ EOF
 # Hermes Agent Standalone Docker Compose Configuration
 #
 # 🚨 IMPORTANT SERVER PREREQUISITES:
-# This compose stack ONLY brings up the Traefik reverse-proxy with basic-auth.
-# The Hermes dashboard runs as a HOST systemd service (not in Docker). You MUST
-# complete these steps on your server BEFORE running 'docker compose up -d'.
-# See PREREQUISITES_HERMES.md (generated alongside this file) for the
-# step-by-step copy-paste commands. Summary:
+# This compose stack ONLY brings up the Traefik reverse-proxy (TLS termination).
+# The Hermes dashboard runs as a HOST systemd service (not in Docker) and now
+# authenticates users itself via Hermes' built-in \`basic\` dashboard-auth provider —
+# there is NO Traefik basic-auth middleware. You MUST complete these steps on your
+# server BEFORE running 'docker compose up -d'. See PREREQUISITES_HERMES.md (generated
+# alongside this file) for the step-by-step copy-paste commands. Summary:
 #
-# 1. sudo apt install -y git curl ca-certificates apache2-utils ufw
+# 1. sudo apt install -y git curl ca-certificates ufw
 # 2. curl -fsSL https://raw.githubusercontent.com/NousResearch/hermes-agent/main/scripts/install.sh | bash
 # 3. /usr/local/lib/hermes-agent/venv/bin/pip install 'hermes-agent[web,pty]' ptyprocess
 # 4. Configure ~/.hermes/.env (API key) + hermes config set model.provider/default
-# 5. Generate basic-auth hash:  htpasswd -nb admin '<YOUR_PASSWORD>'
-#    and paste into config/traefik/rules/hermes-agent.yml under
-#    middlewares.hermes-auth.basicAuth.users (admin:\${HERMES_AUTH_PASSWORD_HASH}
-#    is the format)
+# 5. Add the built-in dashboard auth to ~/.hermes/.env (Hermes reads these directly):
+#      HERMES_DASHBOARD_BASIC_AUTH_USERNAME=admin
+#      HERMES_DASHBOARD_BASIC_AUTH_PASSWORD=<YOUR_PASSWORD>
+#      HERMES_DASHBOARD_BASIC_AUTH_SECRET=<32+ random bytes>   # keeps sessions across restarts
 # 6. Create /etc/systemd/system/hermes-dashboard.service (template in
-#    PREREQUISITES_HERMES.md) and start it: --host 0.0.0.0 --insecure
+#    PREREQUISITES_HERMES.md) and start it: --host 0.0.0.0 --no-open
+#    (0.0.0.0 is REQUIRED — Hermes only engages its auth gate on a non-loopback bind)
 # 7. FIREWALL: \`ufw deny 9119/tcp\` — port 9119 MUST NOT be exposed publicly
 #    (only Traefik on localhost should reach it)
 # 8. Verify: systemctl is-active hermes-dashboard && curl http://127.0.0.1:9119/
 #
 # 📋 Then run 'docker compose up -d' to start Traefik (this file).
-# 🔗 Access: https://\${HERMES_SUBDOMAIN}.\${HERMES_DOMAIN} (login with admin + your password)
+# 🔗 Access: https://\${HERMES_SUBDOMAIN}.\${HERMES_DOMAIN} (Hermes shows a login page — use admin + your password)
 # 📚 Hermes docs: https://hermes-agent.nousresearch.com/docs
 
 services:
@@ -357,6 +380,15 @@ EOF
   elif [[ "$BASE_PLATFORM" == "opencomputer" ]]; then
     # OpenComputer platform (Traefik proxy to host agent dashboard with basic-auth)
     sed -n '1,9999p' "$ROOT_DIR/components/opencomputer/compose.yaml"
+  elif [[ "$BASE_PLATFORM" == "buzz" ]]; then
+    # Buzz relay platform (Traefik TLS termination for the host relay, no basic-auth)
+    sed -n '1,9999p' "$ROOT_DIR/components/buzz/compose.yaml"
+  elif [[ "$BASE_PLATFORM" == "oce" ]]; then
+    # OpenClaw Enterprise (Traefik only; OCE runs on the host in k3d)
+    sed -n '1,9999p' "$ROOT_DIR/components/oce/compose.yaml"
+  elif [[ "$BASE_PLATFORM" == "oss-app" ]]; then
+    # One catalogued open-source app, rendered from OSS_APP_* (image, port, volumes, Postgres, gate)
+    bash "$ROOT_DIR/components/oss-app/render-compose.sh" services
   fi
 
   # Optional components (platform-agnostic)
@@ -493,6 +525,7 @@ EOF
   if has_component nlweb; then volumes_needed=true; fi
   if has_component mcp-gateway; then volumes_needed=true; fi
   if has_component openshell; then volumes_needed=true; fi
+  if [[ "$BASE_PLATFORM" == "oss-app" ]]; then volumes_needed=true; fi
 
   if [[ "$volumes_needed" == "true" ]]; then
     echo "volumes:"
@@ -500,6 +533,7 @@ EOF
     if has_component nlweb; then sed -n '1,9999p' "$ROOT_DIR/components/nlweb/volumes.yaml"; fi
     if has_component mcp-gateway; then sed -n '1,9999p' "$ROOT_DIR/components/mcp-gateway/volumes.yaml"; fi
     if has_component openshell; then sed -n '1,9999p' "$ROOT_DIR/components/openshell/volumes.yaml"; fi
+    if [[ "$BASE_PLATFORM" == "oss-app" ]]; then bash "$ROOT_DIR/components/oss-app/render-compose.sh" volumes; fi
     # Note: komodo volumes have been removed from all deployments
   fi
 
@@ -557,6 +591,13 @@ networks:
   default:
     driver: bridge
     name: hermes-agent
+EOF
+  elif [[ "$BASE_PLATFORM" == "oss-app" ]]; then
+    cat <<'EOF'
+networks:
+  default:
+    driver: bridge
+    name: oss-app
 EOF
   fi
 } > "$compose_out"
@@ -673,6 +714,8 @@ export CHATKIT_SUBDOMAIN="\${CHATKIT_SUBDOMAIN:-}"
 export TRAEFIK_SUBDOMAIN="\${TRAEFIK_SUBDOMAIN:-}"
 export LOGS_SUBDOMAIN="\${LOGS_SUBDOMAIN:-}"
 export STATIC_PAGE_SUBDOMAIN="\${STATIC_PAGE_SUBDOMAIN:-}"
+export PI_INFERENCE_SUBDOMAIN="\${PI_INFERENCE_SUBDOMAIN:-}"
+export PII_ROUTER_UPSTREAM="\${PII_ROUTER_UPSTREAM:-}"
 export MAIN_STACK_PREFIX="\${MAIN_STACK_PREFIX:-}"
 export CLIENT_ID="\${CLIENT_ID:-}"
 export CLIENT_SECRET="\${CLIENT_SECRET:-}"
@@ -700,6 +743,10 @@ export OC_SUBDOMAIN="\${OC_SUBDOMAIN:-computer}"
 export OC_DOMAIN="\${OC_DOMAIN:-}"
 export OC_AUTH_USER="\${OC_AUTH_USER:-admin}"
 export OC_AUTH_PASSWORD_HASH="\${OC_AUTH_PASSWORD_HASH:-}"
+export BUZZ_SUBDOMAIN="\${BUZZ_SUBDOMAIN:-buzz}"
+export BUZZ_DOMAIN="\${BUZZ_DOMAIN:-}"
+export OCE_SUBDOMAIN="\${OCE_SUBDOMAIN:-oce}"
+export OCE_DOMAIN="\${OCE_DOMAIN:-}"
 
 log() { printf "%s\n" "\$*"; }
 run_component_hooks() {
@@ -783,6 +830,10 @@ export OC_SUBDOMAIN="\${OC_SUBDOMAIN:-computer}"
 export OC_DOMAIN="\${OC_DOMAIN:-}"
 export OC_AUTH_USER="\${OC_AUTH_USER:-admin}"
 export OC_AUTH_PASSWORD_HASH="\${OC_AUTH_PASSWORD_HASH:-}"
+export BUZZ_SUBDOMAIN="\${BUZZ_SUBDOMAIN:-buzz}"
+export BUZZ_DOMAIN="\${BUZZ_DOMAIN:-}"
+export OCE_SUBDOMAIN="\${OCE_SUBDOMAIN:-oce}"
+export OCE_DOMAIN="\${OCE_DOMAIN:-}"
 
 log() { printf "%s\n" "\$*"; }
 run_component_hooks() {
@@ -829,6 +880,8 @@ info_out="$OUTPUT_DIR/DEPLOYMENT_INFO.txt"
     sed -n '1,9999p' "$ROOT_DIR/components/openclaw/deployment-info.txt"
   elif [[ "$BASE_PLATFORM" == "hermes-agent" ]]; then
     sed -n '1,9999p' "$ROOT_DIR/components/hermes-agent/deployment-info.txt"
+  elif [[ "$BASE_PLATFORM" == "oss-app" ]]; then
+    sed -n '1,9999p' "$ROOT_DIR/components/oss-app/deployment-info.txt"
   fi
 
   # Component-specific deployment info

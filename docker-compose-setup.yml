@@ -18,6 +18,7 @@ services:
       - POSTGRES_HOST=${POSTGRES_HOST:-pangolin-postgres}
       # Optional custom subdomains for pangolin+ components
       - MIDDLEWARE_MANAGER_SUBDOMAIN=${MIDDLEWARE_MANAGER_SUBDOMAIN:-}
+      - CROWDSEC_MANAGER_SUBDOMAIN=${CROWDSEC_MANAGER_SUBDOMAIN:-}
       - TRAEFIK_SUBDOMAIN=${TRAEFIK_SUBDOMAIN:-}
       - KOMODO_SUBDOMAIN=${KOMODO_SUBDOMAIN:-}
       - NLWEB_SUBDOMAIN=${NLWEB_SUBDOMAIN:-}
@@ -41,6 +42,9 @@ services:
       # Optional features
       - CROWDSEC_ENROLLMENT_KEY=${CROWDSEC_ENROLLMENT_KEY:-}
       - STATIC_PAGE_SUBDOMAIN=${STATIC_PAGE_SUBDOMAIN:-}
+      # PrivateInference (manidae-cloud) inference route
+      - PI_INFERENCE_SUBDOMAIN=${PI_INFERENCE_SUBDOMAIN:-}
+      - PII_ROUTER_UPSTREAM=${PII_ROUTER_UPSTREAM:-}
       - MAIN_STACK_PREFIX=${MAIN_STACK_PREFIX:-}
       # OAuth configuration (if needed)
       - CLIENT_ID=${CLIENT_ID:-}
@@ -100,6 +104,29 @@ services:
       - OC_INFERENCE_API_KEY=${OC_INFERENCE_API_KEY:-}
       - OC_INFERENCE_BASE_URL=${OC_INFERENCE_BASE_URL:-}
       - OC_CONTEXT_WINDOW=${OC_CONTEXT_WINDOW:-}
+      # Buzz relay platform variables (Traefik routing only — the relay stack itself
+      # is installed on the host by the manidae-cloud startup/bootstrap script)
+      - BUZZ_SUBDOMAIN=${BUZZ_SUBDOMAIN:-buzz}
+      - BUZZ_DOMAIN=${BUZZ_DOMAIN:-}
+      # OpenClaw Enterprise variables (Traefik only — OCE runs on the host in k3d,
+      # installed by the manidae-cloud startup/bootstrap script)
+      - OCE_SUBDOMAIN=${OCE_SUBDOMAIN:-oce}
+      - OCE_DOMAIN=${OCE_DOMAIN:-}
+      # Open-source app: one catalogued app, values rendered by manidae-cloud
+      - OSS_APP_SLUG=${OSS_APP_SLUG:-}
+      - OSS_APP_NAME=${OSS_APP_NAME:-}
+      - OSS_APP_IMAGE=${OSS_APP_IMAGE:-}
+      - OSS_APP_PORT=${OSS_APP_PORT:-}
+      - OSS_APP_SUBDOMAIN=${OSS_APP_SUBDOMAIN:-}
+      - OSS_APP_DOMAIN=${OSS_APP_DOMAIN:-}
+      - OSS_APP_VOLUMES=${OSS_APP_VOLUMES:-}
+      - OSS_APP_ENV_B64=${OSS_APP_ENV_B64:-}
+      - OSS_APP_SETUP_B64=${OSS_APP_SETUP_B64:-}
+      - OSS_APP_HEALTH_PATH=${OSS_APP_HEALTH_PATH:-/}
+      - OSS_APP_POSTGRES_IMAGE=${OSS_APP_POSTGRES_IMAGE:-}
+      - OSS_APP_POSTGRES_PASSWORD=${OSS_APP_POSTGRES_PASSWORD:-}
+      - OSS_APP_GATE=${OSS_APP_GATE:-1}
+      - OSS_APP_CLAIM_HASH=${OSS_APP_CLAIM_HASH:-}
       # OpenShell Controller subdomain (for Pangolin resource routing)
       - OPENSHELL_CONTROLLER_SUBDOMAIN=${OPENSHELL_CONTROLLER_SUBDOMAIN:-}
       # Integrations
@@ -158,6 +185,9 @@ services:
         OPENCLAW_VARS_SET=false
         HERMES_VARS_SET=false
         OPENCOMPUTER_VARS_SET=false
+        BUZZ_VARS_SET=false
+        OCE_VARS_SET=false
+        OSS_APP_VARS_SET=false
 
         if [ -n \"$$DOMAIN\" ] && [ -n \"$$EMAIL\" ]; then
           PANGOLIN_VARS_SET=true
@@ -189,7 +219,24 @@ services:
           OPENCOMPUTER_VARS_SET=true
         fi
 
-        if [ \"$$PANGOLIN_VARS_SET\" = false ] && [ \"$$COOLIFY_VARS_SET\" = false ] && [ \"$$NEMOCLAW_VARS_SET\" = false ] && [ \"$$OPENCLAW_VARS_SET\" = false ] && [ \"$$HERMES_VARS_SET\" = false ] && [ \"$$OPENCOMPUTER_VARS_SET\" = false ]; then
+        # For Buzz, check if COMPONENTS includes buzz OR the Buzz subdomain/domain are set.
+        # Buzz has no DOMAIN/EMAIL pair of its own, so without this branch the
+        # platform-detection gate below rejects the whole setup stack.
+        if [ \"$$COMPONENTS\" = \"buzz\" ] || echo \"$$COMPONENTS\" | grep -q \"buzz\" || ([ -n \"$$BUZZ_DOMAIN\" ] && [ -n \"$$BUZZ_SUBDOMAIN\" ]); then
+          BUZZ_VARS_SET=true
+        fi
+
+        # OpenClaw Enterprise: same reason as Buzz — no DOMAIN/EMAIL pair of its own.
+        if [ \"$$COMPONENTS\" = \"oce\" ] || ([ -n \"$$OCE_DOMAIN\" ] && [ -n \"$$OCE_SUBDOMAIN\" ]); then
+          OCE_VARS_SET=true
+        fi
+
+        # Open-source app: no DOMAIN/EMAIL pair of its own either.
+        if [ \"$$COMPONENTS\" = \"oss-app\" ] || ([ -n \"$$OSS_APP_IMAGE\" ] && [ -n \"$$OSS_APP_DOMAIN\" ]); then
+          OSS_APP_VARS_SET=true
+        fi
+
+        if [ \"$$PANGOLIN_VARS_SET\" = false ] && [ \"$$COOLIFY_VARS_SET\" = false ] && [ \"$$NEMOCLAW_VARS_SET\" = false ] && [ \"$$OPENCLAW_VARS_SET\" = false ] && [ \"$$HERMES_VARS_SET\" = false ] && [ \"$$OPENCOMPUTER_VARS_SET\" = false ] && [ \"$$BUZZ_VARS_SET\" = false ] && [ \"$$OCE_VARS_SET\" = false ] && [ \"$$OSS_APP_VARS_SET\" = false ]; then
           echo '❌ Error: No platform detected!'
           echo ''
           echo '🐧 For Pangolin platform (required):'
@@ -279,6 +326,12 @@ services:
             elif [ -n \"$$OC_DOMAIN\" ] && [ -n \"$$OC_AUTH_PASSWORD_HASH\" ]; then
               echo \"[orchestrator] Detected OpenComputer platform (OC_DOMAIN and OC_AUTH_PASSWORD_HASH are set)\"
               COMPONENTS=\"opencomputer\"
+            elif [ -n \"$$BUZZ_DOMAIN\" ] && [ -n \"$$BUZZ_SUBDOMAIN\" ]; then
+              echo \"[orchestrator] Detected Buzz relay platform (BUZZ_DOMAIN and BUZZ_SUBDOMAIN are set)\"
+              COMPONENTS=\"buzz\"
+            elif [ -n \"$$OCE_DOMAIN\" ] && [ -n \"$$OCE_SUBDOMAIN\" ]; then
+              echo \"[orchestrator] Detected OpenClaw Enterprise platform (OCE_DOMAIN and OCE_SUBDOMAIN are set)\"
+              COMPONENTS=\"oce\"
             elif [ -n \"$$DOMAIN\" ] && [ -n \"$$EMAIL\" ]; then
               echo \"[orchestrator] Detected Pangolin platform (DOMAIN and EMAIL are set)\"
               COMPONENTS=\"pangolin,middleware-manager\"
