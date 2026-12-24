@@ -29,6 +29,11 @@ from urllib.parse import parse_qs, urlsplit
 CLAIM_HASH = os.environ.get("CLAIM_HASH", "").strip().lower()
 UPSTREAM = os.environ.get("UPSTREAM", "").rstrip("/")
 HEALTH_PATH = os.environ.get("HEALTH_PATH", "/") or "/"
+# The app's own health check may be on another port than the routed one (DeepTutor checks its
+# API on 8001; customers use its web UI on 3782, which answered 404 while the API was dead), and
+# may fail on 4xx like curl -f does. Unset: the routed port, any answer below 500.
+HEALTH_UPSTREAM = (os.environ.get("HEALTH_UPSTREAM", "") or UPSTREAM).rstrip("/")
+HEALTH_BELOW = int(os.environ.get("HEALTH_BELOW", "") or 500)
 APP_NAME = os.environ.get("APP_NAME", "your app")
 STATE_DIR = os.environ.get("STATE_DIR", "/state")
 OPEN_FLAG = os.path.join(STATE_DIR, "open")
@@ -177,17 +182,17 @@ class Gate(BaseHTTPRequestHandler):
     def _health(self):
         if not setup_done():
             return self._send(503, "setting up", ctype="text/plain")
-        if not UPSTREAM:
+        if not HEALTH_UPSTREAM:
             return self._send(503, "no upstream", ctype="text/plain")
         try:
-            req = urllib.request.Request(UPSTREAM + HEALTH_PATH, method="GET")
+            req = urllib.request.Request(HEALTH_UPSTREAM + HEALTH_PATH, method="GET")
             with urllib.request.urlopen(req, timeout=5) as r:
                 code = r.status
         except urllib.error.HTTPError as e:
             code = e.code
         except Exception:
             code = 599
-        ok = code < 500
+        ok = code < HEALTH_BELOW
         self._send(200 if ok else 503, "ok" if ok else "app not answering", ctype="text/plain")
 
 
