@@ -40,6 +40,10 @@ STEPS_FILE = os.environ.get("STEPS_FILE", "/setup/steps.json")
 APP_ENV_FILE = os.environ.get("APP_ENV_FILE", "/setup/app.env")
 UPSTREAM = os.environ.get("UPSTREAM", "").rstrip("/")
 HEALTH_PATH = os.environ.get("HEALTH_PATH", "/") or "/"
+# The app's own health check may be on another port than the routed one (DeepTutor: API on
+# 8001, UI on 3782), and may fail on 4xx like curl -f does. Unset: the routed port, below 500.
+HEALTH_UPSTREAM = (os.environ.get("HEALTH_UPSTREAM", "") or UPSTREAM).rstrip("/")
+HEALTH_BELOW = int(os.environ.get("HEALTH_BELOW", "") or 500)
 PUBLIC_HOST = os.environ.get("PUBLIC_HOST", "").strip()
 STATE_DIR = os.environ.get("STATE_DIR", "/state")
 DONE = os.path.join(STATE_DIR, "setup-done")
@@ -92,7 +96,7 @@ def template(val):
 
 # --- HTTP to the app -------------------------------------------------------------------
 
-def call_app(method: str, path: str, body=None, headers=None, timeout=20):
+def call_app(method: str, path: str, body=None, headers=None, timeout=20, base=None):
     data = None
     hdrs = {"Accept": "application/json"}
     if PUBLIC_HOST:
@@ -102,7 +106,7 @@ def call_app(method: str, path: str, body=None, headers=None, timeout=20):
         data = json.dumps(body).encode()
         hdrs["Content-Type"] = "application/json"
     hdrs.update(headers or {})
-    req = urllib.request.Request(UPSTREAM + path, data=data, method=method, headers=hdrs)
+    req = urllib.request.Request((base or UPSTREAM) + path, data=data, method=method, headers=hdrs)
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r:
             return r.status, r.read().decode(errors="replace")
@@ -114,8 +118,8 @@ def wait_for_app() -> bool:
     deadline = time.time() + WAIT_S
     while time.time() < deadline:
         try:
-            code, _ = call_app("GET", HEALTH_PATH, timeout=5)
-            if code < 500:
+            code, _ = call_app("GET", HEALTH_PATH, timeout=5, base=HEALTH_UPSTREAM)
+            if code < HEALTH_BELOW:
                 return True
         except Exception:
             pass
@@ -201,7 +205,7 @@ def main() -> int:
         os.makedirs(STATE_DIR, exist_ok=True)
         open(DONE, "w").close()
         return 0
-    log(f"waiting for the app at {UPSTREAM}{HEALTH_PATH}")
+    log(f"waiting for the app at {HEALTH_UPSTREAM}{HEALTH_PATH}")
     if not wait_for_app():
         log(f"the app didn't answer within {WAIT_S}s")
         return 1
